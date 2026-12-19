@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smart Trader</title><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4fd1"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Smart Trader"><link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="icon" href="icon-192.png"><script src="viewer.js"></script>
+<style>
+  :root{--bg:#f4f5f7;--card:#fff;--text:#1b2330;--muted:#667085;--line:#e4e7ec;--good:#0f7a4a;--bad:#b42318;--accent:#1f4fd1}
+  @media(prefers-color-scheme:dark){:root{--bg:#0e1116;--card:#181d25;--text:#e8ebf0;--muted:#98a2b3;--line:#2b323d;--good:#4ccf8e;--bad:#ff7b6e;--accent:#6f95ff}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,Segoe UI,sans-serif}
+  main{max-width:1060px;margin:auto;padding:24px 16px 60px;display:grid;gap:16px}
+  header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  header h1{font-size:21px;margin:0;flex:1}
+  .tag{font-size:12px;border:1px solid var(--line);border-radius:99px;padding:3px 10px;color:var(--muted)}
+  button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 16px;font:inherit;cursor:pointer}
+  button.quiet{background:transparent;color:var(--accent);border:1px solid var(--line)}
+  button:disabled{opacity:.5;cursor:default}
+  input{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px;width:90px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;overflow-x:auto}
+  .card h2{font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:760px){.two{grid-template-columns:1fr}}
+  .big{font-size:34px;font-weight:650;line-height:1.1}
+  .muted{color:var(--muted)} .good{color:var(--good)} .bad{color:var(--bad)}
+  .stats{display:flex;gap:28px;flex-wrap:wrap;margin-top:14px}
+  .stats b{display:block;font-size:19px}
+  .stats span{font-size:12px;color:var(--muted)}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  th,td{text-align:left;padding:7px 8px;border-top:1px solid var(--line);font-size:14px}
+  th{color:var(--muted);font-weight:500;border-top:0}
+  ul{margin:0;padding-left:18px} li{margin:5px 0}
+  svg{width:100%;height:170px;display:block;margin-top:12px}
+  #banner{display:none}
+  .modes{display:flex;gap:8px;flex-wrap:wrap}
+  .modes button{background:var(--card);color:var(--text);border:1px solid var(--line)}
+  .modes button[aria-pressed=true]{background:var(--accent);color:#fff;border-color:var(--accent)}
+  #about{margin:-6px 0 0;font-size:14px}
+  .warn{border-left:3px solid var(--bad);padding-left:12px;margin:14px 0}
+  .switch{margin-top:6px}
+</style>
+<main>
+  <header>
+    <h1>Smart Trader</h1>
+    <span class="tag">PAPER MONEY: no real orders</span>
+    <label class="muted">$ per trade <input id="amount" type="number" min="1" max="1000"></label>
+    <button id="run">Run today's analysis</button>
+  </header>
+  <nav class="modes" id="modes" aria-label="Trading mode"></nav>
+  <p class="muted" id="about"></p>
+  <div class="card" id="banner"></div>
+
+  <div class="two">
+    <div class="card"><h2>Today's trade</h2><div id="pick"></div></div>
+    <div class="card"><h2>Ready for real money?</h2><div id="ready"></div></div>
+  </div>
+  <div class="card"><h2>Market conditions</h2><div id="market"></div></div>
+  <div class="card"><h2>Top 10 stocks today</h2><div id="cands"></div></div>
+  <div class="card"><h2>My paper trades</h2><div id="journal"></div></div>
+  <div class="card"><h2>How this would have done: last 3 years</h2><div id="bt"></div></div>
+  <div class="card"><h2>The five trader methods</h2><div id="traders"></div>
+    <p class="muted">These are simplified rules inspired by each trader's published approach. They are not those traders' actual systems or trades.</p></div>
+  <div class="card"><h2>Today's safety checks</h2><div id="checks"></div></div>
+  <div class="card"><h2>What the app cannot see: check these yourself</h2>
+    <ul>
+      <li>The story behind a headline. The news check is a keyword filter that can be wrong either way, so read it before you act.</li>
+      <li>Trading halts and sudden news that breaks after an email was sent. The hourly emails only run once an hour.</li>
+      <li>Your own broker fees and taxes</li>
+    </ul></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct = (x, d=1) => (x > 0 ? '+' : '') + (x*100).toFixed(d) + '%';
+const tone = x => x > 0 ? 'good' : x < 0 ? 'bad' : '';
+const stat = (label, val, cls='') => `<div><b class="${cls}">${val}</b><span>${label}</span></div>`;
+let timer, state, mode = localStorage.getItem('mode') || 'daily';
+const MODES = {
+  daily: ['Daily', 'One trade a day, bought at the open and sold the same day.'],
+  daily_short: ['Daily short', 'Bets on a fall: shorted at the open and bought back the same day. Only while the market is falling. Higher risk, and barely tested.'],
+  swing: ['Multi-day', 'One trade at a time, held for up to 5 trading days. Stays out while the market is falling.'],
+  swing_anyway: ['Multi-day, trade anyway', 'Same as Multi-day, but it will also buy while the market is falling. Higher risk.'],
+};
+function setMode(m){ mode = m; localStorage.setItem('mode', m); render(state); }
+function switcher(sc){
+  if (sc.pick) return '';
+  if (mode === 'daily') return `<button class="switch" data-mode="swing">Switch to Multi-day</button>`;
+  if (mode === 'swing') return `<button class="switch" data-mode="swing_anyway">Look for a trade anyway (higher risk)</button>`;
+  return '';
+}
+
+function curve(points){
+  if (points.length < 2) return '';
+  const v = points.map(p => p[1]), lo = Math.min(...v, 1), hi = Math.max(...v, 1), r = (hi-lo) || 1;
+  const y = x => 158 - (x-lo)/r*146;
+  const line = v.map((x,i) => `${(i/(v.length-1)*1000).toFixed(1)},${y(x).toFixed(1)}`).join(' ');
+  return `<svg viewBox="0 0 1000 170" preserveAspectRatio="none" role="img" aria-label="Backtest balance over time">
+    <line x1="0" x2="1000" y1="${y(1)}" y2="${y(1)}" stroke="var(--line)" stroke-dasharray="5 5"/>
+    <polyline points="${line}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+    <div class="muted" style="font-size:12px">Balance over time. Dashed line = the money you started with.</div>`;
+}
+
+function render(all){
+  state = all;
+  if (!MODES[mode]) mode = 'daily';
+  const s = {...all, ...all.modes[mode]};
+  const sc = s.scan, T = s.traders, c = s.cfg, amt = s.amount, daily = mode.startsWith('daily');
+  $('modes').innerHTML = Object.entries(MODES).map(([k,v]) => `<button data-mode="${k}" aria-pressed="${k === mode}">${v[0]}</button>`).join('');
+  $('about').textContent = MODES[mode][1] + (all.snapshot_at ? '  ·  Snapshot from ' + all.snapshot_at + '. It refreshes when the laptop runs its checks.' : '');
+  const f = s.backtest && s.backtest.falling;
+  const warn = mode === 'swing_anyway' && f ? `<div class="warn"><b class="bad">Be careful with this mode.</b> In the backtest, trades opened while the market was falling won ${Math.round(f.win_rate*100)}% of the time and returned ${pct(f.total)} overall (${f.trades} trades).</div>` : '';
+  if (document.activeElement !== $('amount')) $('amount').value = amt;
+  const ro = !!all.readonly;
+  $('run').style.display = ro ? 'none' : '';
+  $('amount').closest('label').style.display = ro ? 'none' : '';
+  document.querySelector('.tag').textContent = ro ? 'VIEW ONLY: paper money' : 'PAPER MONEY: no real orders';
+  $('run').disabled = s.job.running;
+  const b = $('banner');
+  b.style.display = s.job.running || s.job.error ? 'block' : 'none';
+  b.textContent = s.job.running ? (s.job.message || 'Working...') + '  (takes 1-3 minutes)' : s.job.error ? 'Something went wrong: ' + s.job.error : '';
+
+  if (!sc) $('pick').innerHTML = '<p>No analysis yet.</p>';
+  else if (!sc.pick) $('pick').innerHTML = `<div class="big">No trade today</div><p>${esc(sc.reason)}.</p>${switcher(sc)}<p class="muted">${esc(sc.note)} ${esc(sc.ran_at)}</p>${warn}`;
+  else { const p = sc.pick; $('pick').innerHTML = `<div class="big">${esc(p.ticker)}</div>
+    <div class="muted">${p.agree.map(k => esc(T[k][0])).join(' · ')}</div>
+    <div class="stats">${stat(mode === 'daily_short' ? 'Sell short' : 'Buy','At the open')}${stat('Take profit','+'+(c.target*100).toFixed(1)+'%','good')}${stat('Stop loss','-'+(c.stop*100).toFixed(1)+'%','bad')}${stat('Otherwise', mode === 'daily_short' ? 'Buy back at the close' : daily ? 'Sell at the close' : 'Sell after '+c.hold+' trading days')}</div>
+    <div class="stats">${stat('You put in','$'+amt.toFixed(2))}${stat('If target hits','+$'+((c.target-c.cost)*amt).toFixed(2),'good')}${stat('If stop hits','-$'+((c.stop+c.cost)*amt).toFixed(2),'bad')}${stat(daily ? 'ML chance of target' : 'ML chance of a profit',Math.round(p.prob*100)+'%')}</div>
+    <p class="muted">Last close $${p.close.toFixed(2)} · next earnings ${esc(p.earnings || 'unknown')}<br>${esc(sc.note)} ${esc(sc.ran_at)}</p>${warn}`; }
+
+  const ok = s.readiness.every(r => r[1]);
+  $('ready').innerHTML = `<div class="big ${ok ? 'good' : 'bad'}">${ok ? 'Checks passed' : 'Not yet'}</div>
+    <ul>${s.readiness.map(r => `<li><span class="${r[1] ? 'good' : 'bad'}">${r[1] ? '✓' : '✗'}</span> ${esc(r[0])} <span class="muted">(${esc(r[2])})</span></li>`).join('')}</ul>`;
+
+  $('market').innerHTML = sc ? `<div class="stats" style="margin:0">
+    ${stat('S&P 500 vs 200-day average', pct(sc.market.spy_vs_200), tone(sc.market.spy_vs_200))}
+    ${stat('S&P 500, last 5 days', pct(sc.market.spy_5d), tone(sc.market.spy_5d))}
+    ${stat('VIX fear index (no trades above '+c.max_vix+')', sc.market.vix.toFixed(1), sc.market.vix >= c.max_vix ? 'bad' : '')}
+    ${stat('Stocks in an uptrend', Math.round(sc.market.breadth*100)+'%')}
+    ${stat('Stocks scanned', sc.market.scanned)}${stat('Prices up to', esc(sc.data_through))}</div>` : '<span class="muted">Run the analysis to see this.</span>';
+
+  $('cands').innerHTML = sc ? `<table><tr><th>Stock</th><th>Last close</th><th>Methods agreeing</th><th>ML chance</th><th>Daily range</th></tr>
+    ${sc.candidates.map(x => `<tr><td><b>${esc(x.ticker)}</b></td><td>$${x.close.toFixed(2)}</td><td>${x.votes}/5 <span class="muted">${x.agree.map(k => esc(T[k][0].split(' ').pop())).join(', ')}</span></td><td>${Math.round(x.prob*100)}%</td><td>${(x.atrp*100).toFixed(1)}%</td></tr>`).join('')}</table>` : '<span class="muted">Run the analysis to see this.</span>';
+
+  $('journal').innerHTML = s.journal.length ? `<table><tr><th>Date</th><th>Stock</th><th>Amount</th><th>Result</th><th>Profit / loss</th></tr>
+    ${s.journal.slice().reverse().map(j => `<tr><td>${esc(j.date)}</td><td><b>${esc(j.ticker)}</b></td><td>$${j.amount.toFixed(2)}</td><td>${esc(j.status === 'open' ? 'waiting for the close' : j.exit)}</td><td class="${tone(j.pnl || 0)}">${j.status === 'closed' ? pct(j.pnl,2)+' ($'+j.pnl_usd.toFixed(2)+')' : '-'}</td></tr>`).join('')}</table>` : '<span class="muted">No paper trades yet. When the app finds a trade and the market is closed, it is logged here automatically and scored after the trade ends. Each mode keeps its own list.</span>';
+
+  const t = s.backtest;
+  $('bt').innerHTML = t ? `<div class="stats" style="margin:0">
+    ${stat('This strategy', pct(t.total), tone(t.total))}${stat('Just holding the S&P 500', pct(t.spy_total), tone(t.spy_total))}
+    ${stat('Trades taken', t.trades+' in '+t.days+' days')}${stat('Winning trades', Math.round(t.win_rate*100)+'%')}
+    ${stat('Hit the target', Math.round((daily ? t.hit_1pct : t.hit_target)*100)+'%')}${stat('Hit the stop', Math.round(t.stopped*100)+'%')}
+    ${stat('Average per trade', pct(t.avg_trade,2), tone(t.avg_trade))}${stat('Worst fall', pct(t.max_drawdown), 'bad')}</div>
+    ${curve(t.curve)}
+    ${t.last_year ? `<p><b>Most recent year on its own:</b> this mode <span class="${tone(t.last_year.total)}">${pct(t.last_year.total)}</span>, S&P 500 <span class="${tone(t.last_year.spy_total)}">${pct(t.last_year.spy_total)}</span>, worst fall ${pct(t.last_year.max_drawdown)}.</p>
+    <div class="warn"><b class="bad">Don't trust the numbers above on their own.</b> They change a lot by chance. ${mode === 'swing'
+      ? 'When this backtest was re-run 12 times on 16 Dec 2026, changing only the ML model\'s random seed, the 3-year result ranged from -45% to +94%. The typical run lost 3%, and only 5 of 12 made money.'
+      : 'This mode uses the same model as Multi-day, whose 3-year result ranged from -45% to +94% when only the random seed was changed.'} The hold period, target and stop were also picked after comparing 18 combinations. Judge this mode by its paper trades.</div>` : ''}
+    <p class="muted">${esc(t.start)} to ${esc(t.end)}. Each quarter is traded by a model trained only on earlier data. Includes ${(c.cost*100).toFixed(2)}% costs per trade. When a day touched both stop and target, the stop is assumed. Uses today's list of big companies, which flatters past results. A backtest does not predict the future.</p>
+    ${ro ? '' : `<button class="quiet" id="rebt" ${s.job.running ? 'disabled' : ''}>Re-run backtest</button>`}` : '<span class="muted">Runs automatically with your first analysis.</span>';
+  if ($('rebt')) $('rebt').onclick = () => run(true);
+
+  const k = all.checks;
+  const row = (ok, label, text) => `<tr><td class="${ok === null ? 'muted' : ok ? 'good' : 'bad'}">${ok === null ? '-' : ok ? '✓' : '✗'}</td><td><b>${label}</b></td><td>${text}</td></tr>`;
+  const nw = sc && sc.pick && sc.pick.news, pm = k && sc && sc.pick && k.premarket[sc.pick.ticker];
+  const gap = pm ? pm / sc.pick.close - 1 : null;
+  const dayMode = mode.startsWith('daily');
+  $('checks').innerHTML = !k ? '' : `<table>
+    ${row(k.market.state === 'closed' ? null : true, 'Market today', esc(k.market.why))}
+    ${row(k.event ? (dayMode ? false : null) : true, 'Fed, inflation, jobs report', k.event ? `Today: ${esc(k.event)}. ${dayMode ? 'No new day trades today.' : 'Multi-day trades are still allowed.'}` : 'None today.' + (k.next_event ? ` Next: ${esc(k.next_event.name)} on ${esc(k.next_event.date)}.` : ''))}
+    ${row(!sc || !sc.pick ? null : !nw || nw.verdict === 'unknown' ? null : nw.verdict === 'ok', 'News on today\'s pick', !sc || !sc.pick ? 'No pick, so nothing to check.' : !nw || nw.verdict === 'unknown' ? 'Could not load headlines. Look the stock up yourself.' : nw.verdict === 'block' ? `Trade blocked: ${esc(nw.against[0])}` : nw.headlines.length ? 'Nothing alarming. ' + esc(nw.headlines[0]) : 'No headlines in the last day.')}
+    ${row(gap === null ? null : Math.abs(gap) <= k.max_gap, 'Pre-market gap', !sc || !sc.pick ? 'No pick, so nothing to check.' : !k.premarket_window ? 'Only checked before the open (4:00 to 9:30 AM New York time). The emails check it for you.' : pm ? `${esc(sc.pick.ticker)} is at $${pm.toFixed(2)}, ${pct(gap)} from the last close. ${Math.abs(gap) <= k.max_gap ? 'Within the 2% limit.' : 'Over 2%: skip this trade.'}` : 'No pre-market price available yet.')}
+    ${k.calendar_ok ? '' : row(false, 'Calendar', 'The holiday and announcement calendar has run out and needs updating.')}
+  </table>`;
+
+  $('traders').innerHTML = `<table>${Object.values(T).map(x => `<tr><td><b>${esc(x[0])}</b></td><td>${esc(x[1])}</td></tr>`).join('')}</table>`;
+}
+
+// The phone page (viewer.js) replaces this with a version that decrypts the published snapshot.
+const getState = async () => window.loadSnapshot ? window.loadSnapshot() : (await fetch('/api/state')).json();
+async function poll(){
+  clearTimeout(timer);
+  const s = await getState();
+  render(s);
+  if (s.job.running) timer = setTimeout(poll, 2000);
+}
+async function run(backtest){
+  await fetch('/api/run', {method:'POST', body: JSON.stringify({backtest})});
+  poll();
+}
+$('run').onclick = () => run(false);
+document.addEventListener('click', ev => { const b = ev.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); });
+$('amount').onchange = async e => {
+  await fetch('/api/amount', {method:'POST', body: JSON.stringify({amount: e.target.value})});
+  poll();
+};
+poll();
+</script>
+</html>
