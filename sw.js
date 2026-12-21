@@ -1,5 +1,5 @@
 // Smart Trader phone page: keeps the page openable offline. The data file is fetched fresh when online.
-const CACHE = 'st-shell-01cb10a0e7d0';
+const CACHE = 'st-shell-6c03a71a190a';
 const SHELL = ['./', 'index.html', 'viewer.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', ev => {

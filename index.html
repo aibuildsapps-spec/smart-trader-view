@@ -49,17 +49,18 @@
   <p class="muted" id="about"></p>
   <div class="card" id="banner"></div>
 
-  <div class="two">
+  <div id="blend" style="display:none;gap:16px"></div>
+  <div class="two std">
     <div class="card"><h2>Today's trade</h2><div id="pick"></div></div>
     <div class="card"><h2>Ready for real money?</h2><div id="ready"></div></div>
   </div>
-  <div class="card"><h2>Market conditions</h2><div id="market"></div></div>
-  <div class="card"><h2>Top 10 stocks today</h2><div id="cands"></div></div>
-  <div class="card"><h2>My paper trades</h2><div id="journal"></div></div>
-  <div class="card"><h2>How this would have done: last 3 years</h2><div id="bt"></div></div>
-  <div class="card"><h2>The five trader methods</h2><div id="traders"></div>
+  <div class="card std"><h2>Market conditions</h2><div id="market"></div></div>
+  <div class="card std"><h2>Top 10 stocks today</h2><div id="cands"></div></div>
+  <div class="card std"><h2>My paper trades</h2><div id="journal"></div></div>
+  <div class="card std"><h2>How this would have done: last 3 years</h2><div id="bt"></div></div>
+  <div class="card std"><h2>The five trader methods</h2><div id="traders"></div>
     <p class="muted">These are simplified rules inspired by each trader's published approach. They are not those traders' actual systems or trades.</p></div>
-  <div class="card"><h2>Today's safety checks</h2><div id="checks"></div></div>
+  <div class="card std"><h2>Today's safety checks</h2><div id="checks"></div></div>
   <div class="card"><h2>What the app cannot see: check these yourself</h2>
     <ul>
       <li>The story behind a headline. The news check is a keyword filter that can be wrong either way, so read it before you act.</li>
@@ -75,6 +76,7 @@ const tone = x => x > 0 ? 'good' : x < 0 ? 'bad' : '';
 const stat = (label, val, cls='') => `<div><b class="${cls}">${val}</b><span>${label}</span></div>`;
 let timer, state, mode = localStorage.getItem('mode') || 'daily';
 const MODES = {
+  blend: ['Blend (test)', 'Paper only. Money split three ways between three simple rules, holding many stocks for days or weeks. No instructions, no real orders.'],
   daily: ['Daily', 'One trade a day, bought at the open and sold the same day.'],
   daily_short: ['Daily short', 'Bets on a fall: shorted at the open and bought back the same day. Only while the market is falling. Higher risk, and barely tested.'],
   swing: ['Multi-day', 'One trade at a time, held for up to 5 trading days. Stays out while the market is falling.'],
@@ -99,12 +101,33 @@ function curve(points){
     <div class="muted" style="font-size:12px">Balance over time. Dashed line = the money you started with.</div>`;
 }
 
+function renderBlend(all){
+  const on = mode === 'blend';
+  document.querySelectorAll('.std').forEach(el => el.style.display = on ? 'none' : '');
+  $('blend').style.display = on ? 'grid' : 'none';
+  if (!on) return;
+  const m = all.blend && all.blend.scan, t = all.blend && all.blend.backtest, amt = all.amount;
+  if (!m) { $('blend').innerHTML = '<div class="card">No analysis yet. It appears after the next analysis run.</div>'; return; }
+  const figures = x => `<div class="stats" style="margin:0">${stat('Blend', pct(x.total,2), tone(x.total))}${stat('All stocks equally', pct(x.all_total,2), tone(x.all_total))}${stat('S&P 500', pct(x.spy_total,2), tone(x.spy_total))}${stat('Worst fall', pct(x.max_drawdown), 'bad')}${stat('Average month', pct(x.avg_month,2), tone(x.avg_month))}</div>`;
+  const names = a => a.length ? esc(a.join(', ')) : '-';
+  $('blend').innerHTML = `
+    <div class="card"><h2>Paper balance since ${esc(m.start)}</h2>
+      <div class="big">$${(m.value*amt).toFixed(2)} <span class="muted" style="font-size:15px">from $${amt.toFixed(2)}</span></div>
+      ${m.sessions ? figures(m) + curve(m.curve) + `<p class="muted">${m.sessions} trading days so far, up to ${esc(m.data_through)}. Too short to mean anything until a few months have passed.</p>` : `<p class="muted">Tracking starts at the ${esc(m.session)} open. Nothing has happened yet.</p>`}</div>
+    <div class="card"><h2>The three parts, at the ${esc(m.session)} open</h2><table><tr><th>Part</th><th>Paper stocks</th><th>New in</th><th>Out</th><th>Next check</th></tr>
+      ${m.sleeves.map(s => `<tr><td><b>${esc(s.name)}</b><br><span class="muted">${esc(s.about)}</span></td><td>${s.stocks.length ? esc(s.stocks.join(', ')) : s.waiting ? 'In cash: market is below its 200-day average' : '-'}</td><td>${names(s.buy)}</td><td>${names(s.sell)}</td><td>${s.due ? 'Now' : 'In ' + s.next_in + ' trading days'}</td></tr>`).join('')}</table>
+      <p class="muted">Paper only. Amounts this small need fractional shares, and nothing here is a buy instruction. ${esc(m.ran_at)}</p></div>
+    <div class="card"><h2>How this would have done: last 3 years</h2>${t ? figures(t) + curve(t.curve) + `<p><b>Most recent year on its own:</b> blend <span class="${tone(t.last_year.total)}">${pct(t.last_year.total)}</span>, all stocks equally ${pct(t.last_year.all_total)}, S&P 500 ${pct(t.last_year.spy_total)}, worst fall ${pct(t.last_year.max_drawdown)}.</p>
+      <div class="warn"><b class="bad">Flattering numbers.</b> The stock list is today's big companies, so buying past winners looks better here than it would have at the time. These rules were also chosen as the best of many on most of this period. Judge it by the paper balance above.</div>
+      <p class="muted">${esc(t.start)} to ${esc(t.end)}. Includes 0.05% cost per side. A backtest does not predict the future.</p>` : '<span class="muted">Not run yet.</span>'}</div>`;
+}
+
 function render(all){
   state = all;
   if (!MODES[mode]) mode = 'daily';
-  const s = {...all, ...all.modes[mode]};
+  const s = {...all, ...all.modes[mode === 'blend' ? 'daily' : mode]};
   const sc = s.scan, T = s.traders, c = s.cfg, amt = s.amount, daily = mode.startsWith('daily');
-  $('modes').innerHTML = Object.entries(MODES).map(([k,v]) => `<button data-mode="${k}" aria-pressed="${k === mode}">${v[0]}</button>`).join('');
+  $('modes').innerHTML = Object.entries(MODES).sort(([a], [b]) => (a === 'blend') - (b === 'blend')).map(([k,v]) => `<button data-mode="${k}" aria-pressed="${k === mode}">${v[0]}</button>`).join('');
   $('about').textContent = MODES[mode][1] + (all.snapshot_at ? '  ·  Snapshot from ' + all.snapshot_at + '. It refreshes when the laptop runs its checks.' : '');
   const f = s.backtest && s.backtest.falling;
   const warn = mode === 'swing_anyway' && f ? `<div class="warn"><b class="bad">Be careful with this mode.</b> In the backtest, trades opened while the market was falling won ${Math.round(f.win_rate*100)}% of the time and returned ${pct(f.total)} overall (${f.trades} trades).</div>` : '';
@@ -171,6 +194,7 @@ function render(all){
     ${k.calendar_ok ? '' : row(false, 'Calendar', 'The holiday and announcement calendar has run out and needs updating.')}
   </table>`;
 
+  renderBlend(all);
   $('traders').innerHTML = `<table>${Object.values(T).map(x => `<tr><td><b>${esc(x[0])}</b></td><td>${esc(x[1])}</td></tr>`).join('')}</table>`;
 }
 
